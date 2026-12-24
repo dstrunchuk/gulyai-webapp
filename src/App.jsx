@@ -6,6 +6,15 @@ const ACTIVITIES=[["Прогулка","foot"],["Кофе","coffee"],["С соб�
 const VIBES=["Просто пройтись","Поговорить","Хочу активности"];
 const RADII=[500,1000,2000,5000,10000,30000];
 const BOT="https://t.me/Gulyai_vokrug_bot";
+const FAQ="https://t.me/gulyai_help";
+const CHAT="https://t.me/gulyai_chat";
+// Approximate city hints without passing GPS coordinates to any third party.
+const CITY_HINTS=[["Брест",52.09,23.69],["Минск",53.90,27.56],["Гродно",53.68,23.83],["Гомель",52.43,31.00],["Витебск",55.19,30.20],["Могилёв",53.90,30.33],["Пинск",52.12,26.10],["Барановичи",53.13,26.02],["Кобрин",52.21,24.36],["Ивацевичи",52.71,25.34]];
+function cityHint({latitude,longitude}){
+ const candidates=CITY_HINTS.map(([city,lat,lon])=>[city,Math.hypot((latitude-lat)*111,(longitude-lon)*111*Math.cos(latitude*Math.PI/180))]).sort((a,b)=>a[1]-b[1]);
+ return candidates[0][1]<15?candidates[0][0]:"";
+}
+function openTelegram(url){if(tg()?.openTelegramLink)tg().openTelegramLink(url);else window.open(url,"_blank","noopener,noreferrer")}
 const km=n=>n<1000?`${n} м`:`${(n/1000).toLocaleString("ru-RU")} км`;
 const activityName=v=>ACTIVITIES.some(a=>a[0]===v)?v:"Прогулка";
 const isActive=(p,now)=>p?.status==="online"&&Number(p.online_until)>now;
@@ -49,9 +58,16 @@ function ProfileForm({initial,telegram,onSaved,onBack,count}){
   const [activity,setActivity]=useState(activityName(initial?.activity));
   const [vibe,setVibe]=useState(VIBES.includes(initial?.vibe)?initial.vibe:VIBES[0]);
   const [photo,setPhoto]=useState(null);
+  const [coords,setCoords]=useState(null),[locating,setLocating]=useState(false),[locationError,setLocationError]=useState("");
   const [consent,setConsent]=useState(Boolean(initial));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  async function locate(){
+    setLocating(true);setLocationError("");
+    try{const point=await position();setCoords(point);const city=cityHint(point);if(!address.trim()&&city)setAddress(city)}
+    catch(e){setLocationError(errText(e))}
+    finally{setLocating(false)}
+  }
   async function submit(e){
     e.preventDefault();setBusy(true);setError("");
     try{
@@ -64,6 +80,7 @@ function ProfileForm({initial,telegram,onSaved,onBack,count}){
       }
       const form=new FormData();
       Object.entries({name:name.trim(),age,address:address.trim(),interests,activity,vibe,consent:String(consent)}).forEach(([key,value])=>form.append(key,value));
+      if(coords){form.append("latitude",coords.latitude);form.append("longitude",coords.longitude)}
       if(file)form.append("photo",file);
       const data=await request("/api/form",form);onSaved(data.profile);
     }catch(e){setError(errText(e))}finally{setBusy(false)}
@@ -78,6 +95,8 @@ function ProfileForm({initial,telegram,onSaved,onBack,count}){
       <label>Имя<input required maxLength="60" value={name} onChange={e=>setName(e.target.value)} placeholder="Дима"/></label>
       <label>Возраст, 18+<input required type="number" min="18" max="100" value={age} onChange={e=>setAge(e.target.value)} placeholder="28"/></label>
       <label>Город и район<input required maxLength="100" value={address} onChange={e=>setAddress(e.target.value)} placeholder="Брест, Центр"/><small>Без улицы и номера дома. Точное местоположение не показываем.</small></label>
+      <button type="button" className="secondary locationButton" disabled={locating} onClick={locate}><Icon name={coords?"check":"pin"} size={20}/>{locating?"Определяем…":coords?"Местоположение получено":"Определить местоположение"}</button>
+      <ErrorLine error={locationError}/><small className="muted">GPS обновится при включении статуса прогулки. Если город не определился автоматически, укажи его вручную.</small>
       <div><label>Что хочется сегодня?</label><ActivityChips value={activity} onChange={setActivity}/></div>
       <label>Настроение<select value={vibe} onChange={e=>setVibe(e.target.value)}>{VIBES.map(v=><option key={v}>{v}</option>)}</select></label>
       <label>О себе <small>необязательно</small><textarea maxLength="350" value={interests} onChange={e=>setInterests(e.target.value)} placeholder="Кофе, прогулки, любимые места…" rows="3"/></label>
@@ -109,6 +128,27 @@ function InviteSheet({person,onClose}){
 function Share(){const url=BOT+"?start=friend";const link="https://t.me/share/url?url="+encodeURIComponent(url)+"&text="+encodeURIComponent("Брест, пошли гулять?");if(tg()?.openTelegramLink)tg().openTelegramLink(link);else window.open(link,"_blank","noopener,noreferrer")}
 function openBot(){if(tg()?.close)tg().close();else window.location.href=BOT}
 
+function SupportPage(){
+  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[error,setError]=useState("");
+  async function send(e){
+    e.preventDefault();setBusy(true);setError("");
+    try{await request("/api/support",{message:message.trim()});setSent(true);setMessage("")}
+    catch(e){setError(errText(e))}
+    finally{setBusy(false)}
+  }
+  return <section className="supportPage">
+    <div className="eyebrow">Мы рядом</div><h1>Поддержка</h1><p className="muted">Вопросы, идеи или просто общение — выбирай удобный способ.</p>
+    <div className="card supportLinks">
+      <button className="supportLink" onClick={()=>openTelegram(FAQ)}><span className="supportIcon"><Icon name="chat"/></span><span><strong>Вопросы и ответы</strong><small>Помощь по приложению</small></span><Icon name="arrow" size={20}/></button>
+      <button className="supportLink" onClick={()=>openTelegram(CHAT)}><span className="supportIcon"><Icon name="near"/></span><span><strong>Обсуждения Gulyai</strong><small>Сообщество и идеи</small></span><Icon name="arrow" size={20}/></button>
+    </div>
+    <form className="card formcard" onSubmit={send}><h2>Написать администратору</h2><p className="muted">Вопрос придёт только администратору. Ответ получишь в чате с ботом.</p>
+    {sent?<><p className="successText">✓ Вопрос отправлен!</p><button className="secondary" type="button" onClick={()=>{setSent(false)}}>Написать ещё</button></>:<><label>Твой вопрос<textarea required maxLength="1200" rows="4" placeholder="Расскажи, что случилось…" value={message} onChange={e=>setMessage(e.target.value)}/></label>
+    <ErrorLine error={error}/><Primary busy={busy} disabled={!message.trim()} type="submit">Отправить вопрос <Icon name="arrow" size={20}/></Primary></>}
+    </form>
+    <button className="textbutton" onClick={openBot}>Перейти в чат с ботом →</button>
+  </section>
+}
 function Home({profile,onUpdate,onEdit,telegram,count}){
   const [tab,setTab]=useState("near");
   const [activity,setActivity]=useState(activityName(profile.activity)),[duration,setDuration]=useState(1);
@@ -152,9 +192,9 @@ function Home({profile,onUpdate,onEdit,telegram,count}){
           {listError?<ErrorLine error={listError}/>:!loaded?<div className="card empty">Ищем компанию…</div>:people.length===0?<div className="card empty"><div className="emptyicon"><Icon name="near" size={35}/></div><h2>Пока тихо.</h2><p>Оставь статус активным: список обновляется автоматически. Можно расширить радиус или позвать знакомого.</p><button className="secondary" onClick={Share}>Поделиться Gulyai</button></div>:people.map(p=><PersonCard key={p.chat_id} person={p} onInvite={setInvite}/>)}
           <p className="small muted">Обновляется каждые 20 секунд. Расстояние приблизительное.</p></section></>}
         {!active&&<div className="tip"><Icon name="pin" size={22}/><span>Настоящие встречи начинаются с одного «привет».</span></div>}{active&&<Community count={count}/>}
-      </>:<section><div className="eyebrow">Настройки</div><h1>Мой профиль</h1><PersonCard person={profile}/><div className="card profileactions"><button className="secondary" onClick={onEdit}>Редактировать анкету</button><button className="secondary" onClick={Share}>Поделиться Gulyai</button><button className="secondary" onClick={openBot}>Написать в поддержку</button><p className="small muted">Точная геолокация хранится для подбора людей рядом, но не передаётся в их анкеты. Контакты обмениваются после согласия. Администратор видит участников принятых приглашений. Анкета удаляется после 30 дней без выхода в онлайн.</p>{profile.expires_at&&<span className="small muted">Если не гулять, истечёт {new Date(profile.expires_at).toLocaleDateString("ru-RU")}</span>}<ErrorLine error={error}/>{deleting?<><p>Удалить анкету и фото? Для новой прогулки понадобится регистрация.</p><button className="danger" disabled={busy} onClick={remove}>Да, удалить</button><button className="textbutton" onClick={()=>setDeleting(false)}>Отмена</button></>:<button className="textbutton red" onClick={()=>setDeleting(true)}>Удалить мою анкету</button>}</div></section>}
+      </>:tab==="support"?<SupportPage/>:<section><div className="eyebrow">Настройки</div><h1>Мой профиль</h1><PersonCard person={profile}/><div className="card profileactions"><button className="secondary" onClick={onEdit}>Редактировать анкету</button><button className="secondary" onClick={Share}>Поделиться Gulyai</button><button className="secondary" onClick={()=>setTab("support")}>Написать в поддержку</button><p className="small muted">Точная геолокация хранится для подбора людей рядом, но не передаётся в их анкеты. Контакты обмениваются после согласия. Администратор видит участников принятых приглашений. Анкета удаляется после 30 дней без выхода в онлайн.</p>{profile.expires_at&&<span className="small muted">Если не гулять, истечёт {new Date(profile.expires_at).toLocaleDateString("ru-RU")}</span>}<ErrorLine error={error}/>{deleting?<><p>Удалить анкету и фото? Для новой прогулки понадобится регистрация.</p><button className="danger" disabled={busy} onClick={remove}>Да, удалить</button><button className="textbutton" onClick={()=>setDeleting(false)}>Отмена</button></>:<button className="textbutton red" onClick={()=>setDeleting(true)}>Удалить мою анкету</button>}</div></section>}
     </main>
-    <nav className="nav"><button className={tab==="near"?"active":""} onClick={()=>setTab("near")}><Icon name="near"/>Рядом</button><button onClick={openBot}><Icon name="chat"/>Поддержка</button><button className={tab==="profile"?"active":""} onClick={()=>setTab("profile")}><Icon name="user"/>Профиль</button></nav>
+    <nav className="nav"><button className={tab==="near"?"active":""} onClick={()=>setTab("near")}><Icon name="near"/>Рядом</button><button className={tab==="support"?"active":""} onClick={()=>setTab("support")}><Icon name="chat"/>Поддержка</button><button className={tab==="profile"?"active":""} onClick={()=>setTab("profile")}><Icon name="user"/>Профиль</button></nav>
     {invite&&<InviteSheet person={invite} onClose={()=>setInvite(null)}/>}
   </>
 }

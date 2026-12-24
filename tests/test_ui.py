@@ -29,6 +29,8 @@ def route(r):
  elif path=="/api/people":data=[{"chat_id":"2","name":"Анна","age":26,"distance_m":500,"address":"Брест","activity":"Кофе","vibe":"Поговорить","interests":"Люблю уютные кофейни и длинные прогулки","status":"online","photo_url":None},{"chat_id":"3","name":"Максим","age":28,"distance_m":1500,"address":"Брест","activity":"С собакой","vibe":"Просто пройтись","interests":"Парки, набережная, собаки","status":"online","photo_url":None}]
  elif path=="/api/send-meet-request":
   assert r.request.post_data_json["to"]=="2";mock["sent"]=True;data={"ok":True}
+ elif path=="/api/support":
+  assert r.request.post_data_json["message"]=="Тест поддержки";data={"ok":True}
  elif path=="/api/set-offline":mock["profile"].update(status="offline",online_until=None);data={"ok":True}
  elif path=="/api/delete-profile":mock["profile"]=None;data={"ok":True}
  elif path.startswith("/api/profile/"):data={"ok":True,"profile":{"chat_id":"2","name":"Анна","age":26,"activity":"Кофе","interests":"Люблю парки","status":"online","address":"Брест"}}
@@ -44,11 +46,22 @@ with sync_playwright() as pw:
  page.get_by_text("281+").wait_for()
  page.evaluate("window.scrollTo(0,0)");page.screenshot(path=str(P/"01-onboarding.png"),full_page=False)
  page.get_by_label("Возраст, 18+").fill("28")
+ page.get_by_role("button",name="Определить местоположение").click()
+ page.get_by_text("Местоположение получено").wait_for()
+ assert page.get_by_label("Город и район").input_value()=="Брест"
  page.get_by_label("Город и район").fill("Брест, Центр")
  page.get_by_role("checkbox").check()
  page.get_by_role("button",name="Продолжить").click()
  page.get_by_text("Привет, Дима!").wait_for()
  page.evaluate("window.scrollTo(0,0)");page.screenshot(path=str(P/"02-home.png"),full_page=False)
+ page.get_by_role("button",name="Поддержка",exact=True).click()
+ page.get_by_role("button",name="Вопросы и ответы").wait_for()
+ page.get_by_role("button",name="Обсуждения Gulyai").wait_for()
+ page.get_by_label("Твой вопрос").fill("Тест поддержки")
+ page.get_by_role("button",name="Отправить вопрос").click()
+ page.get_by_text("Вопрос отправлен!").wait_for()
+ page.screenshot(path=str(P/"05-support.png"),full_page=False)
+ page.get_by_role("button",name="Рядом",exact=True).click()
  page.get_by_role("button",name="Кофе").click()
  page.get_by_role("button",name="Хочу гулять").click()
  page.get_by_text("Анна, 26").wait_for()

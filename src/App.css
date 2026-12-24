@@ -24,3 +24,13 @@
 .session .chip{padding:10px 11px;min-height:42px}
 .hero.live{min-height:205px}
 @media(max-width:360px){.hero h2{font-size:28px;max-width:235px}.dashboard{gap:12px}}
+
+.locationButton{display:flex;align-items:center;justify-content:center;gap:9px}
+.supportPage{display:flex;flex-direction:column;gap:15px}
+.supportLinks{padding:7px 14px}
+.supportLink{display:flex;align-items:center;gap:12px;text-align:left;width:100%;background:transparent;border:0;color:var(--ink);padding:15px 0}
+.supportLink+.supportLink{border-top:1px solid var(--line)}
+.supportIcon{display:grid;place-items:center;background:#e0f1e3;color:#2f6e4c;width:46px;height:46px;border-radius:15px;flex-shrink:0}
+.supportLink>span:nth-child(2){flex:1;display:flex;flex-direction:column;gap:5px}
+.supportLink small{color:var(--muted);font-size:12px}
+.successText{background:#e1f3e2;color:#245c40;padding:14px;border-radius:15px;font-weight:750}

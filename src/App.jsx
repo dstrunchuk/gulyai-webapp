@@ -46,6 +46,22 @@ function ActivityChips({value,onChange,all=false}){
 function Primary({children,busy=false,...props}){return <button {...props} className={"primary "+(props.className||"")} disabled={busy||props.disabled}>{busy?"Подожди…":children}</button>}
 function ErrorLine({error}){return error?<p className="error" role="alert">{error}</p>:null}
 
+function HomeScreenShortcut(){
+  const [show,setShow]=useState(false),[hint,setHint]=useState("");
+  useEffect(()=>{
+    const bridge=tg();
+    if(!bridge?.addToHomeScreen||!bridge?.checkHomeScreenStatus||bridge.isVersionAtLeast?.("8.0")===false)return;
+    let live=true;
+    const status=value=>{if(live)setShow(value==="missed"||value==="unknown")};
+    const added=()=>{if(live)setShow(false)};
+    bridge.onEvent?.("homeScreenAdded",added);
+    try{bridge.checkHomeScreenStatus(status)}catch{/* Older clients: leave hidden. */}
+    return()=>{live=false;bridge.offEvent?.("homeScreenAdded",added)};
+  },[]);
+  if(!show)return null;
+  return <div className="shortcut"><button className="secondary" onClick={()=>{try{tg().addToHomeScreen()}catch{setHint("Открой меню приложения и выбери «Добавить на главный экран».")}}}>📲 Добавить на главный экран</button><p className="small muted">{hint||"Открывай Gulyai одним касанием, даже не заходя в чат."}</p></div>
+}
+
 function Community({count}){
   if(!count)return null;
   return <div className="community"><span className="onlineDot"/><strong>{(count.total_created_min??count.count).toLocaleString("ru-RU")}{count.total_created_min!=null?"+":""}</strong>{count.total_created_min!=null?" анкет создано в Gulyai":" действующих анкет в Gulyai"}</div>
@@ -206,7 +222,8 @@ function SupportPage(){
 function Home({profile,onUpdate,onEdit,telegram,count}){
   const [tab,setTab]=useState("near"),[mode,setMode]=useState("now"),[report,setReport]=useState(null),[hidden,setHidden]=useState([]);
   const [activity,setActivity]=useState(activityName(profile.activity)),[duration,setDuration]=useState(1);
-  const [now,setNow]=useState(Date.now()),[radius,setRadius]=useState(5000),[filter,setFilter]=useState("");
+  const [now,setNow]=useState(Date.now()),[radius,setRadius]=useState(RADII.includes(profile.nearby_radius_m)?profile.nearby_radius_m:5000),[filter,setFilter]=useState("");
+  const [radiusBusy,setRadiusBusy]=useState(false);
   const [people,setPeople]=useState([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[listError,setListError]=useState(""),[invite,setInvite]=useState(null),[deleting,setDeleting]=useState(false);
   const active=isActive(profile,Math.max(now,Date.now()));
   const remaining=Math.max(0,Math.ceil((Number(profile.online_until)-Math.max(now,Date.now()))/60000));
@@ -226,8 +243,13 @@ function Home({profile,onUpdate,onEdit,telegram,count}){
     setBusy(true);setError("");
     try{
       if(!telegram?.username)throw new Error("Добавь имя пользователя в настройках Telegram, чтобы можно было связаться после согласия.");
-      const coords=await position();const data=await request("/api/update-profile",{activity,status:"online",status_duration:duration,...coords});setLoaded(false);onUpdate(data.profile);
+      const coords=await position();const data=await request("/api/update-profile",{activity,status:"online",status_duration:duration,nearby_radius_m:radius,...coords});setLoaded(false);onUpdate(data.profile);
     }catch(e){setError(errText(e))}finally{setBusy(false)}
+  }
+  async function changeRadius(value){
+    const old=radius;setRadius(value);setLoaded(false);setPeople([]);setRadiusBusy(true);setError("");
+    try{const data=await request("/api/update-profile",{nearby_radius_m:value});onUpdate(data.profile)}
+    catch(e){setRadius(old);setError(errText(e))}finally{setRadiusBusy(false)}
   }
   async function stop(){setBusy(true);setError("");try{await request("/api/set-offline",{});onUpdate({...profile,status:"offline",online_until:null});setPeople([]);setLoaded(false)}catch(e){setError(errText(e))}finally{setBusy(false)}}
   async function remove(){setBusy(true);setError("");try{await request("/api/delete-profile",{});onUpdate(null)}catch(e){setError(errText(e));setBusy(false)}}
@@ -243,12 +265,12 @@ function Home({profile,onUpdate,onEdit,telegram,count}){
           <div className="heroContent"><div className="heroLabel"><span className={active?"dot active":"dot"}/>{active?"Ты уже в поиске":"Время выйти"}</div><h2>{active?"Ты гуляешь!":"Найди компанию рядом."}</h2><p>{active?`Осталось ${remaining} мин · ${profile.activity}`:"Кофе, прогулка, пробежка или просто разговор."}</p></div>
           {active&&<button className="stop" disabled={busy} onClick={stop}>Завершить прогулку</button>}
         </section>
-        {!active?<section className="card session"><div className="sectionHeading"><h2>Чем займёмся?</h2><span className="step">01</span></div><ActivityChips value={activity} onChange={setActivity}/><div className="sectionHeading durationTitle"><h3>На сколько?</h3><Icon name="clock" size={18}/></div><div className="duration">{[1,2,3].map(n=><button key={n} className={n===duration?"chosen":""} aria-pressed={n===duration} onClick={()=>setDuration(n)}>{n} {n===1?"час":"часа"}</button>)}</div><ErrorLine error={error}/><Primary onClick={go} busy={busy}>Хочу гулять <Icon name="arrow" size={23}/></Primary><p className="small muted">В списке появишься только на выбранное время.</p></section>:<>
-          <ErrorLine error={error}/><section className="results"><div className="sectionHeading"><div><div className="eyebrow">Люди рядом</div><h2>{loaded&&!listError?`${people.length} ${people.length===1?"человек":people.length%10>=2&&people.length%10<=4&&(people.length<12||people.length>14)?"человека":"человек"}`:"Кто хочет гулять"}</h2></div><select className="radius" aria-label="Радиус поиска" value={radius} onChange={e=>{setLoaded(false);setPeople([]);setRadius(Number(e.target.value))}}>{RADII.map(n=><option key={n} value={n}>{km(n)}</option>)}</select></div><ActivityChips value={filter} all onChange={v=>{setLoaded(false);setPeople([]);setFilter(v)}}/>
-          {listError?<ErrorLine error={listError}/>:!loaded?<div className="card empty">Ищем компанию…</div>:people.length===0?<div className="card empty"><div className="emptyicon"><Icon name="near" size={35}/></div><h2>Пока тихо.</h2><p>Оставь статус активным: список обновляется автоматически. Можно расширить радиус или позвать знакомого.</p><button className="secondary" onClick={Share}>Поделиться Gulyai</button></div>:people.filter(p=>!hidden.includes(String(p.chat_id))).map(p=><PersonCard key={p.chat_id} person={p} onInvite={setInvite} onReport={setReport}/>)}
+        {!active?<section className="card session"><div className="sectionHeading"><h2>Чем займёмся?</h2><span className="step">01</span></div><ActivityChips value={activity} onChange={setActivity}/><div className="sectionHeading durationTitle"><h3>На сколько?</h3><Icon name="clock" size={18}/></div><div className="duration">{[1,2,3].map(n=><button key={n} className={n===duration?"chosen":""} aria-pressed={n===duration} onClick={()=>setDuration(n)}>{n} {n===1?"час":"часа"}</button>)}</div><label className="alertRadius">Радиус поиска и уведомлений<select aria-label="Радиус поиска и уведомлений" className="radius" value={radius} onChange={e=>setRadius(Number(e.target.value))}>{RADII.map(n=><option key={n} value={n}>{km(n)}</option>)}</select></label><ErrorLine error={error}/><Primary onClick={go} busy={busy}>Хочу гулять <Icon name="arrow" size={23}/></Primary><p className="small muted">В списке появишься только на выбранное время. Сообщим в Telegram, если рядом появится компания, даже когда приложение закрыто.</p></section>:<>
+          <ErrorLine error={error}/><section className="results"><div className="sectionHeading"><div><div className="eyebrow">Люди рядом</div><h2>{loaded&&!listError?`${people.length} ${people.length===1?"человек":people.length%10>=2&&people.length%10<=4&&(people.length<12||people.length>14)?"человека":"человек"}`:"Кто хочет гулять"}</h2></div><select className="radius" aria-label="Радиус поиска" value={radius} disabled={radiusBusy} onChange={e=>changeRadius(Number(e.target.value))}>{RADII.map(n=><option key={n} value={n}>{km(n)}</option>)}</select></div><ActivityChips value={filter} all onChange={v=>{setLoaded(false);setPeople([]);setFilter(v)}}/>
+          {listError?<ErrorLine error={listError}/>:!loaded?<div className="card empty">Ищем компанию…</div>:people.length===0?<div className="card empty"><div className="emptyicon"><Icon name="near" size={35}/></div><h2>Пока тихо.</h2><p>Можешь закрыть приложение: мы сообщим в Telegram, когда появятся люди поблизости. Или расширь радиус.</p><button className="secondary" onClick={Share}>Поделиться Gulyai</button></div>:people.filter(p=>!hidden.includes(String(p.chat_id))).map(p=><PersonCard key={p.chat_id} person={p} onInvite={setInvite} onReport={setReport}/>)}
           <p className="small muted">Обновляется каждые 20 секунд. Расстояние приблизительное.</p></section></>}
-        {!active&&<div className="tip"><Icon name="pin" size={22}/><span>Настоящие встречи начинаются с одного «привет».</span></div>}{active&&<Community count={count}/>}</>}
-      </>:tab==="support"?<SupportPage/>:<section><div className="eyebrow">Настройки</div><h1>Мой профиль</h1><PersonCard person={profile}/><div className="card profileactions"><button className="secondary" onClick={onEdit}>Редактировать анкету</button><button className="secondary" onClick={Share}>Поделиться Gulyai</button><button className="secondary" onClick={()=>setTab("support")}>Написать в поддержку</button><HiddenPeople onUnhide={id=>setHidden(v=>v.filter(x=>x!==String(id)))}/><p className="small muted">Точная геолокация хранится для подбора людей рядом, но не передаётся в их анкеты. Контакты обмениваются после согласия. Администратор видит участников принятых приглашений. Анкета удаляется после 30 дней без выхода в онлайн. Жалобы и решения модератора сохраняются для безопасности.</p>{profile.expires_at&&<span className="small muted">Если не гулять, истечёт {new Date(profile.expires_at).toLocaleDateString("ru-RU")}</span>}<ErrorLine error={error}/>{deleting?<><p>Удалить анкету и фото? Для новой прогулки понадобится регистрация.</p><button className="danger" disabled={busy} onClick={remove}>Да, удалить</button><button className="textbutton" onClick={()=>setDeleting(false)}>Отмена</button></>:<button className="textbutton red" onClick={()=>setDeleting(true)}>Удалить мою анкету</button>}</div></section>}
+        {!active&&<><HomeScreenShortcut/><div className="tip"><Icon name="pin" size={22}/><span>Настоящие встречи начинаются с одного «привет».</span></div></>}{active&&<Community count={count}/>}</>}
+      </>:tab==="support"?<SupportPage/>:<section><div className="eyebrow">Настройки</div><h1>Мой профиль</h1><PersonCard person={profile}/><div className="card profileactions"><button className="secondary" onClick={onEdit}>Редактировать анкету</button><button className="secondary" onClick={Share}>Поделиться Gulyai</button><HomeScreenShortcut/><button className="secondary" onClick={()=>setTab("support")}>Написать в поддержку</button><HiddenPeople onUnhide={id=>setHidden(v=>v.filter(x=>x!==String(id)))}/><p className="small muted">Точная геолокация хранится для подбора людей рядом, но не передаётся в их анкеты. Контакты обмениваются после согласия. Администратор видит участников принятых приглашений. Анкета удаляется после 30 дней без выхода в онлайн. Жалобы и решения модератора сохраняются для безопасности.</p>{profile.expires_at&&<span className="small muted">Если не гулять, истечёт {new Date(profile.expires_at).toLocaleDateString("ru-RU")}</span>}<ErrorLine error={error}/>{deleting?<><p>Удалить анкету и фото? Для новой прогулки понадобится регистрация.</p><button className="danger" disabled={busy} onClick={remove}>Да, удалить</button><button className="textbutton" onClick={()=>setDeleting(false)}>Отмена</button></>:<button className="textbutton red" onClick={()=>setDeleting(true)}>Удалить мою анкету</button>}</div></section>}
     </main>
     <nav className="nav"><button className={tab==="near"?"active":""} onClick={()=>setTab("near")}><Icon name="near"/>Рядом</button><button className={tab==="support"?"active":""} onClick={()=>setTab("support")}><Icon name="chat"/>Поддержка</button><button className={tab==="profile"?"active":""} onClick={()=>setTab("profile")}><Icon name="user"/>Профиль</button></nav>
     {invite&&<InviteSheet person={invite} onClose={()=>setInvite(null)}/>}
